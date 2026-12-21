@@ -2,6 +2,9 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/cricket.svg">
+<meta name="theme-color" content="#072e35">
 <title>Krikbuzz Live · Match centre</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#f3f5f6;color:#122b32;font:15px/1.45 system-ui,sans-serif}
@@ -43,6 +46,7 @@ h1{font-size:19px}.logo{font-size:21px!important}.line{gap:9px}.ball{width:31px;
 <div><small>LAST SIX DELIVERIES</small><div id="strip"></div></div></div>
 <p id="detail">Loading scorecard…</p>
 </section>
+<section id="card" aria-label="Current innings batting" class="spread" style="padding:13px 8px 0;flex-wrap:wrap"></section>
 <div class="grid">
 <article>
 <nav aria-label="Match panels"><button aria-pressed="true" data-tab="live">Ball by ball</button><button data-tab="fans">Fan chat</button><button data-tab="leaders">Leaderboard</button></nav>
@@ -69,6 +73,7 @@ h1{font-size:19px}.logo{font-size:21px!important}.line{gap:9px}.ball{width:31px;
 <div id="notice" role="alert"></div>
 <script>
 const $=id=>document.getElementById(id), put=(id,text)=>$(id).textContent=text
+let batting={},inningsId='', cachedAt=0
 let auth=JSON.parse(sessionStorage.auth||'null'),signup=false,timer,seq=0,balls=[],pick,online=false
 const base='/api/matches/demo'
 function notify(error){put('notice',String(error)); clearTimeout(timer);timer=setTimeout(()=>put('notice',''),4300)}
@@ -78,7 +83,11 @@ function session(value){
 }
 session(auth)
 function signed(){if(!auth)$('login').showModal();return !!auth}
-$('session').onclick=()=>auth?session(null):signed()
+$('session').onclick=async()=>{
+ if(!auth){signed();return}
+ try{await api('/api/auth/logout',{})}catch(e){notify('Session cleared locally. Server sign-out unconfirmed.')}
+ session(null)
+}
 $('close').onclick=()=>$('login').close()
 $('switch').onclick=()=>{
  signup=!signup;$('name').hidden=!signup;$('name').required=signup
@@ -111,7 +120,12 @@ function render(){
  put('meta','SIMULATED T20 · GAME '+b.game+' · INN '+b.innings)
  let target=b.target?' · Need '+Math.max(0,b.target-b.runs)+' from '+(120-b.legal)+' balls':''
  if(b.done)target=b.runs>=b.target?' · Vizag win':b.runs===b.target-1?' · Tie':' · Hyderabad win'
- put('detail','Run rate '+b.rate.toFixed(2)+target)
+ put('detail','Run rate '+b.rate.toFixed(2)+(b.target?' · Target '+b.target:'')+target)
+ const leaders=Object.entries(batting).sort((a,b)=>b[1]-a[1]).slice(0,3)
+ $('card').replaceChildren(node('small','INNINGS LEADERS'),...leaders.map(([n,v])=>node('strong',n+' · '+v)))
+ if(online){
+  try{localStorage.setItem('krik.score',JSON.stringify({balls:balls.slice(-12),batting}))}catch{}
+ }
  $('strip').replaceChildren(...balls.filter(x=>x.game===b.game&&x.innings===b.innings).slice(-6).map(chip))
  $('feed').replaceChildren()
  for(const x of [...balls].reverse()){
@@ -124,7 +138,7 @@ function render(){
   pick=upcoming;put('pickInfo','Innings '+innings+' · Over '+over+' · How many runs?')
   put('pickResult','Exact +10 pts · Adjacent +3 pts')
   document.querySelectorAll('.options button').forEach(n=>n.setAttribute('aria-pressed','false'))
-  board()
+  if(online&&!$('leaders').hidden)board()
  }
 }
 async function board(){
@@ -148,6 +162,7 @@ document.querySelectorAll('nav button').forEach(n=>n.onclick=()=>{
  if(n.dataset.tab==='leaders')board()
 })
 document.querySelectorAll('.options button').forEach(n=>n.onclick=async()=>{
+ if(!online){notify('Offline · Wait for a live score');return}
  if(!signed()||!pick)return
  const selection=pick
  try{await api(base+'/predictions',{...selection,bucket:n.textContent})
@@ -161,7 +176,7 @@ $('chat').onsubmit=async e=>{
 $('ask').onsubmit=async e=>{
  e.preventDefault();if(!signed())return
  put('answer','Checking the scorebook…')
- try{const r=await api(base+'/ask',{question:$('question').value});put('answer',r.answer+' · #'+r.seq)}
+ try{const r=await api(base+'/ask',{question:$('question').value});put('answer',r.answer+' · #'+r.seq+(r.aiConfirmed?' · AI matched':' · Scorebook'))}
  catch(e){put('answer',e.message)}
 }
 document.querySelectorAll('.quick:not(#voice)').forEach(n=>n.onclick=()=>{
@@ -178,25 +193,29 @@ if(Speech){
 }
 function accept(b){
  if(b.seq<=seq)return
+ const id=b.game+'-'+b.innings
+ if(id!==inningsId){batting={};inningsId=id;balls=[]}
+ batting[b.batter]=(batting[b.batter]||0)+b.bat
  seq=b.seq;balls.push(b);balls=balls.slice(-60)
 }
 async function connect(){
  try{
  const m=(await api('/api/matches')).matches[0]
- put('mode',m.aiConfigured?'Model configured · Rule-based fallback commentary until a valid response arrives.':'Local mode · Template commentary, limited stat questions and keyword moderation. No AI key configured.')
+ put('mode',m.aiConfigured?(m.stylesReady?'AI styles loaded · ':'Local commentary · ')+'Chat and some questions go to the AI provider. Do not share personal information.':'Local mode · Scorebook answers and keyword filtering. No AI key configured.')
  if(!seq||seq>m.score.seq){
- seq=0;balls=[]
- const result=await api(base+'/balls?since='+Math.max(0,m.score.seq-60))
+ seq=0;balls=[];batting={};inningsId=''
+ const result=await api(base+'/balls?since='+Math.max(0,m.score.seq-500))
  result.balls.forEach(accept);render()
  }
  const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/ws?matchId=demo&since='+seq)
- ws.onopen=()=>{put('status','● LIVE  /  DEMO');api(base+'/chat').then(r=>showChat(r.messages)).catch(notify);board()}
+ ws.onopen=()=>{online=true;render();put('status','● LIVE  /  DEMO');api(base+'/chat').then(r=>showChat(r.messages)).catch(notify);board()}
  ws.onmessage=e=>{
  const x=JSON.parse(e.data)
  if(x.type==='ball'){
  if(x.seq>seq+1){ws.close();return}
  accept(x);render()
- }else if(x.type==='chat')showChat([x])
+ }else if(x.type==='standings'&&!$('leaders').hidden)board()
+ else if(x.type==='chat')showChat([x])
  else if(x.type==='commentary'){
  const b=balls.find(b=>b.seq===x.seq);if(b){b.commentary=x.commentary;render()}
  }
@@ -204,7 +223,21 @@ async function connect(){
  ws.onclose=retry
  }catch(e){retry()}
 }
-function retry(){put('status','Offline · Reconnecting…');setTimeout(connect,1800)}
+function retry(){
+ online=false
+ const b=balls.at(-1)
+ put('status','Offline · '+(b?'Last update '+new Date(b.at).toLocaleTimeString():'Reconnecting…'))
+ setTimeout(connect,3000)
+}
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{})
+try{
+ const saved=JSON.parse(localStorage.getItem('krik.score'))
+ if(saved?.balls?.length){
+  balls=saved.balls;batting=saved.batting
+  render();put('status','Saved score · Connecting…')
+ }
+}catch{}
+
 connect()
 </script>
 </html>

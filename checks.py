@@ -53,6 +53,11 @@ async def check():
         assert (await get(base+'/leaderboard'))['leaderboard'][0]['points']==points('6-10',server.last['overRuns'])
         assert (await post(base+'/ask',{'question':'Who is the top scorer?'},token))['answer']==facts((await get(base+'/balls'))['balls'])['top']
         assert 'cannot' in (await post(base+'/ask',{'question':'Who will win?'},token))['answer']
+        for q in ["Who is the leading batter?", "- Who is the leading batter?", "Who’s the leading batter?", "•  Who is  the leading batter?"]:
+            result=await post(base+'/ask',{'question':q},token)
+            balls=(await get(base+'/balls'))['balls']
+            assert result['answer']==facts([b for b in balls if b['seq']<=result['seq']])['top']
+        print('4 leading batter variants OK without model')
         cursor = (await get('/api/matches'))['matches'][0]['score']['seq']
         async def connect(seq):
             return await c.ws_connect('/ws?matchId=demo&since='+str(seq))
@@ -91,17 +96,29 @@ async def check():
         async def fake_model(system,data):
             if 'abuse' in system:
                 return 'BLOCK'
+            if 'lines' in data:
+                return 'C'
             if 'choices' in data:
-                return data['choices'][0]
+                return 'ABABAABAB'
             return 'top'
         server.model = fake_model
         os.environ['LLM_KEY']='mock'
         await post(base+'/chat',dict(text='Test'),admin,422)
-        answer=await post(base+'/ask',dict(question='Who is the leading batter?'),token)
+        answer=await post(base+'/ask',dict(question='Who has the most runs so far?'),token)
         assert answer['aiConfirmed'] and 'match high' in answer['answer']
+        await server.prepare_ai()
         await server.commentary(server.last)
         assert server.last['ai']
-        print('Mock model checks OK')
+        os.environ['COMMENTARY_MODE']='per_ball'
+        await server.commentary(server.last)
+        assert 'Score ' in server.last['commentary']
+        await post('/api/auth/logout',{},token)
+        await post(base+'/ask',dict(question='Score?'),token,401)
+        for path in ['/','/sw.js','/manifest.webmanifest','/cricket.svg']:
+            assert (await c.get(path)).status==200
+        for path in ['/.env','/match.db','/server.py']:
+            assert (await c.get(path)).status==404
+        print('Mock model, offline assets and logout checks OK')
         print('Auth, roles, picks, Q&A fallback, replay, chat and rate limits OK')
 
 

@@ -29,8 +29,12 @@ After the upgrade, register the queue and capture the cutoff without yielding. S
 
 **AI తప్పు సంఖ్య చెప్పకుండా ఎలా ఆపుతాం?** Runs, wickets అన్నీ stored balls నుంచి Python లెక్కిస్తుంది. Model ఇచ్చిన కొత్త సంఖ్యను నేరుగా చూపించదు.
 
-A fixed server fact map supplies the answer. An allowed question or constrained model intent selects a key. Unknown requests get a refusal. Classification can still misunderstand wording. Commentary is constrained to two valid renderings, with a template until the model responds. The score never awaits the model.
+A fixed server fact map supplies the answer. An allowed question or constrained model intent selects a key. Unknown requests get a refusal. Classification can still misunderstand wording. One startup request selects between two valid renderings for each outcome, with a template until the model responds. The score never awaits the model.
 
 **ఒక లక్ష మంది fans వస్తే ఏ సమస్య వస్తుంది?** Single processలో socket memory, network bandwidth, replay reads, synchronous database work bottlenecks కావచ్చు.
 
 For scale, split WebSocket gateways across hosts, keep a single elected simulator, migrate to shared durable storage, publish committed events through Redis, recover sequence gaps from storage and use distributed limits. Cache score snapshots, paginate large histories and monitor queue depth, event-loop lag, delivery latency and model costs. This design is a future plan.
+
+## Deployment boundaries
+
+A single Docker app container owns the SQLite volume and one simulator. The standalone profile terminates TLS with Caddy. Existing host-level proxies can instead use the loopback binding. Public API replies and the service worker exclude secrets. Local browser storage contains a public score snapshot. Auth is per tab and logout revokes the token server-side. REST replays stream committed rows in batches of 128 through a fixed cutoff. The optional per_ball provider mode chooses among three allowed lines for each delivery and falls back to startup styles when unavailable.

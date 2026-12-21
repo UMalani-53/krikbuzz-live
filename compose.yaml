@@ -1,0 +1,35 @@
+name: krikbuzz
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      LLM_KEY: ${LLM_KEY:?Set the private Groq key in the hosting environment}
+      LLM_MODEL: ${LLM_MODEL:-openai/gpt-oss-20b}
+      COMMENTARY_MODE: ${COMMENTARY_MODE:-cached}
+      AI_RPM: ${AI_RPM:-9}
+      AI_RPD: ${AI_RPD:-95}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    volumes:
+      - matchdata:/data
+    ports:
+      - "127.0.0.1:18080:8080"
+  https:
+    image: caddy:2-alpine
+    profiles: [standalone]
+    restart: unless-stopped
+    depends_on: [app]
+    environment:
+      DOMAIN: ${DOMAIN:-}
+    command: ["caddy","reverse-proxy","--from","${DOMAIN:-localhost}","--to","app:8080"]
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - certificates:/data
+      - caddyconfig:/config
+volumes:
+  matchdata:
+  certificates:
+  caddyconfig:
