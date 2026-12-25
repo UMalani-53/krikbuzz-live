@@ -108,7 +108,7 @@ async def check():
         assert answer['aiConfirmed'] and 'match high' in answer['answer']
         await server.prepare_ai()
         await server.commentary(server.last)
-        assert server.last['ai']
+        assert server.last['ai'] and server.last['commentarySource']=='per_ball_ai'
         os.environ['COMMENTARY_MODE']='per_ball'
         await server.commentary(server.last)
         assert 'Score ' in server.last['commentary']

@@ -219,7 +219,8 @@ async def commentary(ball):
               '0':'scores nothing', '4':'finds the boundary for four',
               '6':'clears the rope for six'}.get(ball['outcome'],f"takes {runs} run"+('s' if runs!=1 else ''))
     style = templates.get(ball['outcome'])
-    if env('COMMENTARY_MODE')=='per_ball' and env('LLM_KEY'):
+    per_ball_ai = False
+    if env('COMMENTARY_MODE','per_ball')=='per_ball' and env('LLM_KEY'):
         # The provider may only choose a factual rendering. Score delivery never awaits it.
         options = ['{name} {fact}.','Over {over} - {name} {fact}.',
                    '{name} {fact}. Score {score}.']
@@ -229,12 +230,13 @@ async def commentary(ball):
                              'Return only A, B or C.',dict(outcome=ball['outcome'],lines=labels))
         if choice in ('A','B','C'):
             style = options['ABC'.index(choice)]
+            per_ball_ai = True
     if style:
         result = style.format(name=name, fact=phrase, over=ball['over'], score=f"{ball['runs']}/{ball['wickets']}")
-        ball.update(commentary=result,ai=True)
+        ball.update(commentary=result,ai=per_ball_ai,commentarySource='per_ball_ai' if per_ball_ai else 'cached_style')
         with db:
             sql('UPDATE balls SET data=? WHERE seq=?',(json.dumps(ball),ball['seq']))
-        broadcast(dict(type='commentary',seq=ball['seq'],commentary=result))
+        broadcast(dict(type='commentary',seq=ball['seq'],commentary=result,ai=per_ball_ai))
 
 
 def tick():
@@ -301,7 +303,7 @@ async def health(r):
 
 @routes.get('/api/matches')
 async def matches(r):
-    return reply({'matches':[dict(id='demo',live=True,score=last,aiConfigured=bool(env('LLM_KEY')),stylesReady=bool(templates))]})
+    return reply({'matches':[dict(id='demo',live=True,score=last,aiConfigured=bool(env('LLM_KEY')),stylesReady=bool(templates),commentaryMode=env('COMMENTARY_MODE','per_ball'))]})
 
 
 def since(r):

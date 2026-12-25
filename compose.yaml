@@ -6,7 +6,7 @@ services:
     environment:
       LLM_KEY: ${LLM_KEY:?Set the private Groq key in the hosting environment}
       LLM_MODEL: ${LLM_MODEL:-openai/gpt-oss-20b}
-      COMMENTARY_MODE: ${COMMENTARY_MODE:-cached}
+      COMMENTARY_MODE: ${COMMENTARY_MODE:-per_ball}
       AI_RPM: ${AI_RPM:-9}
       AI_RPD: ${AI_RPD:-95}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
